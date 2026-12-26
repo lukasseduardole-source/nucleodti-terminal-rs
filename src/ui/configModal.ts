@@ -1,13 +1,19 @@
 import {
   exportBackup,
+  exportBackupJson,
   fetchProviderModels,
   getDefaultAiSystemPrompt,
   importBackup,
+  importBackupJson,
+  isAndroidPlatform,
   openConfigDir,
   pickBackupExportPath,
   pickBackupImportPath,
+  pickFilesWithInput,
   previewAiSystemPrompt,
   previewBackup,
+  previewBackupJson,
+  triggerBlobDownload,
 } from "../api";
 import { icons } from "../icons";
 import type {
@@ -1137,6 +1143,25 @@ export function openConfigModal(options: ConfigModalOptions): void {
 
   exportBtn.addEventListener("click", async () => {
     if (backupBusy) return;
+    if (isAndroidPlatform()) {
+      backupBusy = true;
+      exportBtn.disabled = true;
+      try {
+        const { json, summary } = await exportBackupJson();
+        triggerBlobDownload(json, "nucleodti-terminal-backup.json", "application/json;charset=utf-8");
+        showToast(
+          `Backup exportado (${summary.hostsCount} hosts, ${summary.macrosCount} macros).`,
+          "success",
+        );
+      } catch (err) {
+        showToast(typeof err === "string" ? err : String(err), "error");
+      } finally {
+        backupBusy = false;
+        exportBtn.disabled = false;
+      }
+      return;
+    }
+
     const targetPath = await pickBackupExportPath().catch(() => null);
     if (!targetPath) return;
 
@@ -1158,6 +1183,38 @@ export function openConfigModal(options: ConfigModalOptions): void {
 
   importBtn.addEventListener("click", async () => {
     if (backupBusy) return;
+    if (isAndroidPlatform()) {
+      const files = await pickFilesWithInput({
+        accept: ".json,application/json",
+        multiple: false,
+      }).catch(() => []);
+      const file = files[0];
+      if (!file) return;
+
+      backupBusy = true;
+      importBtn.disabled = true;
+      try {
+        const raw = await file.text();
+        const preview = await previewBackupJson(raw);
+        const mode = await chooseImportModeDialog(preview, file.name);
+        if (!mode) return;
+
+        const summary = await importBackupJson(raw, mode, file.name);
+        await onDataImported();
+        showToast(
+          `Backup importado (${mode === "merge" ? "mesclado" : "substituido"}: ${summary.hostsCount} hosts, ${summary.macrosCount} macros).`,
+          "success",
+        );
+        closeModal();
+      } catch (err) {
+        showToast(typeof err === "string" ? err : String(err), "error");
+      } finally {
+        backupBusy = false;
+        importBtn.disabled = false;
+      }
+      return;
+    }
+
     const filePath = await pickBackupImportPath().catch(() => null);
     if (!filePath) return;
 

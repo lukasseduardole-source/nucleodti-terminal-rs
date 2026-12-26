@@ -33,6 +33,11 @@ export function isTauriRuntime(): boolean {
   return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 }
 
+export function isAndroidPlatform(): boolean {
+  if (typeof navigator === "undefined") return false;
+  return /android/i.test(navigator.userAgent || "");
+}
+
 export async function getAppInfo(): Promise<AppInfo> {
   if (!isTauriRuntime()) {
     return {
@@ -148,6 +153,31 @@ export async function sftpDownloadFile(
   });
 }
 
+export async function sftpUploadBytes(
+  sessionId: string,
+  fileName: string,
+  data: Uint8Array,
+  remoteDir: string,
+): Promise<string> {
+  return invoke<string>("sftp_upload_bytes", {
+    sessionId,
+    fileName,
+    data: Array.from(data),
+    remoteDir,
+  });
+}
+
+export async function sftpDownloadBytes(
+  sessionId: string,
+  remotePath: string,
+): Promise<Uint8Array> {
+  const bytes = await invoke<number[]>("sftp_download_bytes", {
+    sessionId,
+    remotePath,
+  });
+  return new Uint8Array(bytes);
+}
+
 export async function sftpCreateDir(sessionId: string, path: string): Promise<void> {
   return invoke<void>("sftp_create_dir", { sessionId, path });
 }
@@ -225,11 +255,77 @@ export async function importBackup(
   return invoke<BackupSummary>("import_backup", { filePath, mode });
 }
 
+export async function exportBackupJson(): Promise<{ json: string; summary: BackupSummary }> {
+  const [json, summary] = await invoke<[string, BackupSummary]>("export_backup_json");
+  return { json, summary };
+}
+
+export async function previewBackupJson(raw: string): Promise<BackupPreview> {
+  return invoke<BackupPreview>("preview_backup_json", { raw });
+}
+
+export async function importBackupJson(
+  raw: string,
+  mode: "merge" | "replace",
+  sourceLabel?: string,
+): Promise<BackupSummary> {
+  return invoke<BackupSummary>("import_backup_json", {
+    raw,
+    mode,
+    sourceLabel: sourceLabel ?? null,
+  });
+}
+
+export function triggerBlobDownload(data: BlobPart, fileName: string, mimeType: string): void {
+  const blob = new Blob([data], { type: mimeType });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = fileName;
+  anchor.style.display = "none";
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 10000);
+}
+
+export function pickFilesWithInput(options: { accept?: string; multiple?: boolean } = {}): Promise<File[]> {
+  return new Promise((resolve) => {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.multiple = Boolean(options.multiple);
+    if (options.accept) {
+      input.accept = options.accept;
+    }
+    input.style.display = "none";
+
+    let settled = false;
+    const finish = (files: File[]) => {
+      if (settled) return;
+      settled = true;
+      input.remove();
+      resolve(files);
+    };
+
+    input.addEventListener("change", () => {
+      finish(input.files ? Array.from(input.files) : []);
+    });
+    input.addEventListener("cancel", () => finish([]));
+
+    document.body.appendChild(input);
+    input.click();
+  });
+}
+
 export async function openConfigDir(): Promise<void> {
   return invoke<void>("open_config_dir");
 }
 
 export async function openExternalUrl(url: string): Promise<void> {
+  if (isAndroidPlatform()) {
+    window.open(url, "_blank", "noopener,noreferrer");
+    return;
+  }
   return invoke<void>("open_external_url", { url });
 }
 
@@ -320,37 +416,37 @@ export function decodeBase64ToBytes(b64: string): Uint8Array {
 }
 
 export async function minimizeWindow(): Promise<void> {
-  if (isTauriRuntime()) {
+  if (isTauriRuntime() && !isAndroidPlatform()) {
     await getCurrentWindow().minimize();
   }
 }
 
 export async function toggleMaximizeWindow(): Promise<boolean> {
-  if (!isTauriRuntime()) return false;
+  if (!isTauriRuntime() || isAndroidPlatform()) return false;
   const win = getCurrentWindow();
   await win.toggleMaximize();
   return win.isMaximized();
 }
 
 export async function isWindowMaximized(): Promise<boolean> {
-  if (!isTauriRuntime()) return false;
+  if (!isTauriRuntime() || isAndroidPlatform()) return false;
   return getCurrentWindow().isMaximized();
 }
 
 export async function startWindowDragging(): Promise<void> {
-  if (isTauriRuntime()) {
+  if (isTauriRuntime() && !isAndroidPlatform()) {
     await getCurrentWindow().startDragging();
   }
 }
 
 export async function destroyWindow(): Promise<void> {
-  if (isTauriRuntime()) {
+  if (isTauriRuntime() && !isAndroidPlatform()) {
     await getCurrentWindow().destroy();
   }
 }
 
 export async function onWindowResized(handler: () => void): Promise<UnlistenFn> {
-  if (!isTauriRuntime()) {
+  if (!isTauriRuntime() || isAndroidPlatform()) {
     return () => {};
   }
   return getCurrentWindow().onResized(() => handler());

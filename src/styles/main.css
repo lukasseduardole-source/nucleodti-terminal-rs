@@ -4268,3 +4268,191 @@ body.is-modal-resizing * {
   }
 }
 
+/* --------------------------------------------------------------------------
+ * Android / Mobile Responsive Layer & Quick SSH Keys Bar
+ * -------------------------------------------------------------------------- */
+
+.term-quick-keys {
+  display: none;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  background: #0f172a;
+  border-top: 1px solid rgba(56, 189, 248, 0.22);
+  overflow-x: auto;
+  overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+  flex-shrink: 0;
+  touch-action: pan-x;
+}
+
+.term-quick-keys::-webkit-scrollbar {
+  display: none;
+}
+
+body.is-android .term-quick-keys:not([hidden]) {
+  display: flex;
+}
+
+@media (max-width: 900px) {
+  .term-quick-keys:not([hidden]) {
+    display: flex;
+  }
+}
+
+.qk-btn {
+  flex: 0 0 auto;
+  min-width: 38px;
+  height: 34px;
+  padding: 0 10px;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  border-radius: 7px;
+  background: #1e293b;
+  color: #e2e8f0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.qk-btn:active {
+  background: #334155;
+  border-color: #38bdf8;
+}
+
+.qk-btn--mod.is-active {
+  background: rgba(56, 189, 248, 0.22);
+  border-color: #38bdf8;
+  color: #7dd3fc;
+}
+
+.qk-btn--danger {
+  border-color: rgba(239, 68, 68, 0.45);
+  color: #fca5a5;
+}
+
+/* Hide desktop window controls & config dir button on Android */
+body.is-android .window-controls,
+body.is-android #btn-open-config-dir {
+  display: none !important;
+}
+
+body.is-android .app-shell {
+  height: 100dvh;
+  padding-top: env(safe-area-inset-top);
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+@media (max-width: 900px) {
+  .app-shell {
+    height: 100dvh;
+  }
+
+  .topbar {
+    height: auto;
+    min-height: 48px;
+    padding: 6px 8px;
+    gap: 6px;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overflow-y: hidden;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+  }
+
+  .topbar::-webkit-scrollbar {
+    display: none;
+  }
+
+  .topbar__left,
+  .topbar__right {
+    flex-shrink: 0;
+    gap: 6px;
+  }
+
+  .topbar__drag-spacer,
+  .topbar__divider,
+  .brand__title,
+  .version-chip {
+    display: none;
+  }
+
+  .nav-pill {
+    padding: 6px 9px;
+    font-size: 12px;
+    white-space: nowrap;
+  }
+
+  .terminal-workspace {
+    position: relative;
+  }
+
+  .panel-splitter {
+    display: none !important;
+  }
+
+  .side-panel--left,
+  .side-dock-right {
+    position: absolute !important;
+    inset: 0 !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    height: 100% !important;
+    z-index: 40;
+    background: #0f172a;
+    border: none;
+    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.55);
+  }
+
+  .side-panel--bottom {
+    position: absolute !important;
+    inset: auto 0 0 0 !important;
+    width: 100% !important;
+    height: 62% !important;
+    z-index: 40;
+    background: #0f172a;
+    border-top: 1px solid rgba(56, 189, 248, 0.35);
+    box-shadow: 0 -8px 32px rgba(0, 0, 0, 0.55);
+  }
+
+  .side-dock-right.is-stacked #panel-macros,
+  .side-dock-right.is-stacked #panel-ai-right {
+    flex: 1 1 50% !important;
+    min-height: 0;
+  }
+
+  .modal-backdrop {
+    padding: 0;
+    align-items: stretch;
+  }
+
+  .modal,
+  .modal--sm,
+  .modal--md,
+  .modal--lg,
+  .modal--xl {
+    width: 100vw !important;
+    min-width: 0 !important;
+    max-width: 100vw !important;
+    height: 100dvh !important;
+    max-height: 100dvh !important;
+    border-radius: 0 !important;
+    transform: none !important;
+    position: relative !important;
+    left: auto !important;
+    top: auto !important;
+  }
+
+  .modal-resize-handle {
+    display: none !important;
+  }
+
+  .hosts-grid {
+    grid-template-columns: 1fr !important;
+  }
+}
+
+

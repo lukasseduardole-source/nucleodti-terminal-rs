@@ -8,6 +8,7 @@ import {
   destroyWindow,
   getAppInfo,
   getSettings,
+  isAndroidPlatform,
   isWindowMaximized,
   listHosts,
   listMacros,
@@ -115,6 +116,9 @@ class AppController {
   }
 
   public async init(): Promise<void> {
+    if (isAndroidPlatform()) {
+      document.body.classList.add("is-android");
+    }
     this.renderShell();
 
     this.hostsView = new HostsView(this.hostsPane, {
@@ -189,6 +193,12 @@ class AppController {
     window.addEventListener("resize", () => {
       this.terminalView.scheduleFit(false);
     });
+
+    if (window.visualViewport) {
+      window.visualViewport.addEventListener("resize", () => {
+        this.terminalView.scheduleFit(false);
+      });
+    }
   }
 
   private renderShell(): void {
@@ -320,6 +330,7 @@ class AppController {
     const topbar = this.root.querySelector<HTMLElement>("#topbar")!;
 
     topbar.addEventListener("mousedown", (event) => {
+      if (isAndroidPlatform()) return;
       if (event.button !== 0) return;
       const target = event.target as HTMLElement;
       if (target.closest("button, input, select, a")) return;

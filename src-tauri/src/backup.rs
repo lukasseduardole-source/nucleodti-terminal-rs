@@ -1,5 +1,6 @@
 use std::fs;
 use std::path::Path;
+#[cfg(not(target_os = "android"))]
 use std::process::Command;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -9,11 +10,7 @@ use crate::storage::Storage;
 pub const BACKUP_SCHEMA_VERSION: u32 = 1;
 pub const BACKUP_APP_NAME: &str = "NucleoDTI Terminal";
 
-pub fn export_backup(
-    storage: &Storage,
-    app_version: &str,
-    target_path: &str,
-) -> Result<BackupSummary, String> {
+pub fn export_backup_json(storage: &Storage, app_version: &str) -> Result<(String, BackupSummary), String> {
     let hosts = storage.list_hosts()?;
     let macros = storage.list_macros()?;
     let settings = storage.get_settings()?;
@@ -36,21 +33,31 @@ pub fn export_backup(
     let json = serde_json::to_string_pretty(&payload)
         .map_err(|e| format!("Falha ao serializar backup JSON: {}", e))?;
 
+    let summary = BackupSummary {
+        path: String::new(),
+        hosts_count: payload.hosts.len(),
+        macros_count: payload.macros.len(),
+    };
+
+    Ok((json, summary))
+}
+
+pub fn export_backup(
+    storage: &Storage,
+    app_version: &str,
+    target_path: &str,
+) -> Result<BackupSummary, String> {
+    let (json, mut summary) = export_backup_json(storage, app_version)?;
+
     fs::write(target_path, json)
         .map_err(|e| format!("Falha ao gravar arquivo de backup '{}': {}", target_path, e))?;
 
-    Ok(BackupSummary {
-        path: target_path.to_string(),
-        hosts_count: payload.hosts.len(),
-        macros_count: payload.macros.len(),
-    })
+    summary.path = target_path.to_string();
+    Ok(summary)
 }
 
-pub fn read_and_validate_backup(file_path: &str) -> Result<BackupPayload, String> {
-    let raw = fs::read_to_string(file_path)
-        .map_err(|e| format!("Nao foi possivel ler '{}': {}", file_path, e))?;
-
-    let payload: BackupPayload = serde_json::from_str(&raw)
+pub fn read_and_validate_backup_json(raw: &str) -> Result<BackupPayload, String> {
+    let payload: BackupPayload = serde_json::from_str(raw)
         .map_err(|e| format!("Arquivo JSON invalido ou incompatível: {}", e))?;
 
     if payload.schema_version != BACKUP_SCHEMA_VERSION {
@@ -97,8 +104,15 @@ pub fn read_and_validate_backup(file_path: &str) -> Result<BackupPayload, String
     Ok(payload)
 }
 
-pub fn preview_backup(file_path: &str) -> Result<BackupPreview, String> {
-    let payload = read_and_validate_backup(file_path)?;
+#[cfg(any(not(target_os = "android"), test))]
+pub fn read_and_validate_backup(file_path: &str) -> Result<BackupPayload, String> {
+    let raw = fs::read_to_string(file_path)
+        .map_err(|e| format!("Nao foi possivel ler '{}': {}", file_path, e))?;
+    read_and_validate_backup_json(&raw)
+}
+
+pub fn preview_backup_json(raw: &str) -> Result<BackupPreview, String> {
+    let payload = read_and_validate_backup_json(raw)?;
     let has_ai_keys = !payload.settings.ai.openrouter.api_keys.is_empty()
         || !payload.settings.ai.gemini.api_keys.is_empty();
 
@@ -112,12 +126,19 @@ pub fn preview_backup(file_path: &str) -> Result<BackupPreview, String> {
     })
 }
 
-pub fn import_backup(
+pub fn preview_backup(file_path: &str) -> Result<BackupPreview, String> {
+    let raw = fs::read_to_string(file_path)
+        .map_err(|e| format!("Nao foi possivel ler '{}': {}", file_path, e))?;
+    preview_backup_json(&raw)
+}
+
+pub fn import_backup_json(
     storage: &Storage,
-    file_path: &str,
+    raw: &str,
     mode: &str,
+    source_label: &str,
 ) -> Result<BackupSummary, String> {
-    let payload = read_and_validate_backup(file_path)?;
+    let payload = read_and_validate_backup_json(raw)?;
     let (hosts_count, macros_count) = match mode {
         "replace" => storage.replace_all_data(payload.hosts, payload.macros, payload.settings)?,
         "merge" => storage.merge_all_data(payload.hosts, payload.macros, payload.settings)?,
@@ -130,16 +151,34 @@ pub fn import_backup(
     };
 
     Ok(BackupSummary {
-        path: file_path.to_string(),
+        path: source_label.to_string(),
         hosts_count,
         macros_count,
     })
+}
+
+pub fn import_backup(
+    storage: &Storage,
+    file_path: &str,
+    mode: &str,
+) -> Result<BackupSummary, String> {
+    let raw = fs::read_to_string(file_path)
+        .map_err(|e| format!("Nao foi possivel ler '{}': {}", file_path, e))?;
+    import_backup_json(storage, &raw, mode, file_path)
 }
 
 pub fn open_directory_in_os(dir: &Path) -> Result<(), String> {
     if !dir.exists() {
         fs::create_dir_all(dir)
             .map_err(|e| format!("Falha ao criar pasta '{}': {}", dir.display(), e))?;
+    }
+
+    #[cfg(target_os = "android")]
+    {
+        return Err(
+            "No Android a pasta interna do app e privada. Use Exportar/Importar Backup nesta aba."
+                .to_string(),
+        );
     }
 
     #[cfg(target_os = "windows")]
@@ -158,7 +197,7 @@ pub fn open_directory_in_os(dir: &Path) -> Result<(), String> {
             .map_err(|e| format!("Nao foi possivel abrir o Finder: {}", e))?;
     }
 
-    #[cfg(all(unix, not(target_os = "macos")))]
+    #[cfg(all(unix, not(target_os = "macos"), not(target_os = "android")))]
     {
         Command::new("xdg-open")
             .arg(dir)
@@ -167,6 +206,7 @@ pub fn open_directory_in_os(dir: &Path) -> Result<(), String> {
             .map_err(|e| format!("Nao foi possivel abrir o gerenciador de arquivos: {}", e))?;
     }
 
+    #[cfg(not(target_os = "android"))]
     Ok(())
 }
 
@@ -174,6 +214,11 @@ pub fn open_external_url(url: &str) -> Result<(), String> {
     let trimmed = url.trim();
     if !(trimmed.starts_with("https://") || trimmed.starts_with("http://")) {
         return Err("Apenas links HTTP/HTTPS sao permitidos.".to_string());
+    }
+
+    #[cfg(target_os = "android")]
+    {
+        return Err(format!("Abra o link no navegador: {}", trimmed));
     }
 
     #[cfg(target_os = "windows")]
@@ -192,7 +237,7 @@ pub fn open_external_url(url: &str) -> Result<(), String> {
             .map_err(|e| format!("Nao foi possivel abrir o navegador: {}", e))?;
     }
 
-    #[cfg(all(unix, not(target_os = "macos")))]
+    #[cfg(all(unix, not(target_os = "macos"), not(target_os = "android")))]
     {
         Command::new("xdg-open")
             .arg(trimmed)
@@ -201,6 +246,7 @@ pub fn open_external_url(url: &str) -> Result<(), String> {
             .map_err(|e| format!("Nao foi possivel abrir o navegador: {}", e))?;
     }
 
+    #[cfg(not(target_os = "android"))]
     Ok(())
 }
 

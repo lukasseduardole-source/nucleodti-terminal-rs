@@ -9,6 +9,7 @@ use crate::models::{
     DEFAULT_KNOCK_DELAY_MS,
 };
 
+#[cfg(not(target_os = "android"))]
 const CONFIG_FOLDER_NAME: &str = ".nucleodti-terminal";
 const HOSTS_FILE: &str = "hosts.json";
 const SETTINGS_FILE: &str = "settings.json";
@@ -22,6 +23,7 @@ pub struct Storage {
 impl Storage {
     /// Initializes local storage inside `.nucleodti-terminal` under the user's
     /// config directory (Windows `%APPDATA%\.nucleodti-terminal` / Linux `~/.config/.nucleodti-terminal`).
+    #[cfg(not(target_os = "android"))]
     pub fn new() -> Result<Self, String> {
         let base_dir = dirs::config_dir()
             .or_else(|| dirs::home_dir().map(|h| h.join(".config")))

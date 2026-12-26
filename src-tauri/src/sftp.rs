@@ -129,6 +129,55 @@ pub async fn download_file(
     Ok(bytes)
 }
 
+pub async fn upload_bytes(
+    sftp: &SftpSession,
+    file_name: &str,
+    data: &[u8],
+    remote_dir: &str,
+) -> Result<String, String> {
+    let clean_name = Path::new(file_name)
+        .file_name()
+        .and_then(|n| n.to_str())
+        .filter(|n| !n.is_empty())
+        .ok_or_else(|| "Nome de arquivo invalido.".to_string())?;
+
+    let remote_path = join_remote_path(remote_dir, clean_name);
+
+    let mut remote_file = sftp
+        .create(remote_path.clone())
+        .await
+        .map_err(|e| format!("Falha ao criar arquivo remoto '{}': {}", remote_path, e))?;
+
+    remote_file
+        .write_all(data)
+        .await
+        .map_err(|e| format!("Falha durante upload para '{}': {}", remote_path, e))?;
+
+    remote_file
+        .shutdown()
+        .await
+        .map_err(|e| format!("Falha ao finalizar upload '{}': {}", remote_path, e))?;
+
+    Ok(remote_path)
+}
+
+pub async fn download_bytes(
+    sftp: &SftpSession,
+    remote_path: &str,
+) -> Result<Vec<u8>, String> {
+    let mut remote_file = sftp
+        .open(remote_path.to_string())
+        .await
+        .map_err(|e| format!("Falha ao abrir arquivo remoto '{}': {}", remote_path, e))?;
+
+    let mut buffer: Vec<u8> = Vec::new();
+    tokio::io::copy(&mut remote_file, &mut buffer)
+        .await
+        .map_err(|e| format!("Falha durante download de '{}': {}", remote_path, e))?;
+
+    Ok(buffer)
+}
+
 pub async fn create_dir(sftp: &SftpSession, path: &str) -> Result<(), String> {
     let trimmed = path.trim();
     if trimmed.is_empty() {

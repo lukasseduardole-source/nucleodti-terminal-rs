@@ -1,12 +1,17 @@
 import {
+  isAndroidPlatform,
   pickDownloadDestination,
+  pickFilesWithInput,
   pickUploadFiles,
   sftpCreateDir,
   sftpDelete,
+  sftpDownloadBytes,
   sftpDownloadFile,
   sftpListDir,
   sftpRename,
+  sftpUploadBytes,
   sftpUploadFile,
+  triggerBlobDownload,
 } from "../api";
 import { icons } from "../icons";
 import type { Host, SftpDirListing, SftpEntry } from "../types";
@@ -135,6 +140,37 @@ export class SftpPanel {
   private async handleUpload(sessionId: string): Promise<void> {
     const state = this.ensureState(sessionId);
     const remoteDir = state.path || ".";
+
+    if (isAndroidPlatform()) {
+      const files = await pickFilesWithInput({ multiple: true }).catch(() => []);
+      if (files.length === 0) return;
+
+      state.busy = true;
+      this.render();
+
+      let uploaded = 0;
+      try {
+        for (const file of files) {
+          const buf = new Uint8Array(await file.arrayBuffer());
+          await sftpUploadBytes(sessionId, file.name, buf, remoteDir);
+          uploaded += 1;
+        }
+        showToast(
+          uploaded === 1 ? "Arquivo enviado com sucesso via SFTP." : `${uploaded} arquivos enviados via SFTP.`,
+          "success",
+        );
+        await this.loadDirectory(sessionId, remoteDir);
+      } catch (err) {
+        showToast(typeof err === "string" ? err : String(err), "error");
+      } finally {
+        state.busy = false;
+        if (this.currentSessionId === sessionId && this.visible) {
+          this.render();
+        }
+      }
+      return;
+    }
+
     const localPaths = await pickUploadFiles().catch(() => []);
     if (localPaths.length === 0) return;
 
@@ -163,6 +199,26 @@ export class SftpPanel {
   }
 
   private async handleDownload(sessionId: string, entry: SftpEntry): Promise<void> {
+    if (isAndroidPlatform()) {
+      const state = this.ensureState(sessionId);
+      state.busy = true;
+      this.render();
+
+      try {
+        const bytes = await sftpDownloadBytes(sessionId, entry.path);
+        triggerBlobDownload(new Uint8Array(bytes), entry.name, "application/octet-stream");
+        showToast(`"${entry.name}" baixado (${formatBytes(bytes.byteLength)}).`, "success");
+      } catch (err) {
+        showToast(typeof err === "string" ? err : String(err), "error");
+      } finally {
+        state.busy = false;
+        if (this.currentSessionId === sessionId && this.visible) {
+          this.render();
+        }
+      }
+      return;
+    }
+
     const destination = await pickDownloadDestination(entry.name).catch(() => null);
     if (!destination) return;
 

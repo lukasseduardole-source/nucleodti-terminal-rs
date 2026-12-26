@@ -170,6 +170,28 @@ async fn sftp_download_file(
 }
 
 #[tauri::command]
+async fn sftp_upload_bytes(
+    ssh: State<'_, SshManager>,
+    session_id: String,
+    file_name: String,
+    data: Vec<u8>,
+    remote_dir: String,
+) -> Result<String, String> {
+    let sftp_session = ssh.get_or_open_sftp(&session_id).await?;
+    sftp::upload_bytes(&sftp_session, &file_name, &data, &remote_dir).await
+}
+
+#[tauri::command]
+async fn sftp_download_bytes(
+    ssh: State<'_, SshManager>,
+    session_id: String,
+    remote_path: String,
+) -> Result<Vec<u8>, String> {
+    let sftp_session = ssh.get_or_open_sftp(&session_id).await?;
+    sftp::download_bytes(&sftp_session, &remote_path).await
+}
+
+#[tauri::command]
 async fn sftp_create_dir(
     ssh: State<'_, SshManager>,
     session_id: String,
@@ -333,6 +355,33 @@ fn import_backup(
 }
 
 #[tauri::command]
+fn export_backup_json(
+    app: AppHandle,
+    storage: State<'_, Storage>,
+) -> Result<(String, BackupSummary), String> {
+    let version = app.package_info().version.to_string();
+    backup::export_backup_json(storage.inner(), &version)
+}
+
+#[tauri::command]
+fn preview_backup_json(raw: String) -> Result<BackupPreview, String> {
+    backup::preview_backup_json(&raw)
+}
+
+#[tauri::command]
+fn import_backup_json(
+    storage: State<'_, Storage>,
+    raw: String,
+    mode: String,
+    source_label: Option<String>,
+) -> Result<BackupSummary, String> {
+    let label = source_label
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| "backup.json".to_string());
+    backup::import_backup_json(storage.inner(), &raw, &mode, &label)
+}
+
+#[tauri::command]
 fn open_config_dir(storage: State<'_, Storage>) -> Result<(), String> {
     backup::open_directory_in_os(storage.config_dir())
 }
@@ -350,13 +399,29 @@ async fn check_for_updates(app: AppHandle) -> Option<UpdateInfo> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let storage = Storage::new().expect("Falha ao inicializar pasta .nucleodti-terminal");
     let ssh_manager = SshManager::new();
     let ai_manager = AiManager::new();
 
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
-        .manage(storage)
+        .setup(|app| {
+            #[cfg(target_os = "android")]
+            let storage = {
+                let data_dir = app
+                    .path()
+                    .app_data_dir()
+                    .map_err(|e| format!("Falha ao localizar app_data_dir no Android: {}", e))?;
+                Storage::with_dir(data_dir.join(".nucleodti-terminal"))
+                    .map_err(|e| e.to_string())?
+            };
+
+            #[cfg(not(target_os = "android"))]
+            let storage = Storage::new()
+                .map_err(|e| format!("Falha ao inicializar pasta .nucleodti-terminal: {}", e))?;
+
+            app.manage(storage);
+            Ok(())
+        })
         .manage(ssh_manager)
         .manage(ai_manager)
         .invoke_handler(tauri::generate_handler![
@@ -378,6 +443,8 @@ pub fn run() {
             sftp_list_dir,
             sftp_upload_file,
             sftp_download_file,
+            sftp_upload_bytes,
+            sftp_download_bytes,
             sftp_create_dir,
             sftp_rename,
             sftp_delete,
@@ -391,6 +458,9 @@ pub fn run() {
             export_backup,
             preview_backup,
             import_backup,
+            export_backup_json,
+            preview_backup_json,
+            import_backup_json,
             open_config_dir,
             open_external_url,
             check_for_updates,

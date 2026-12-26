@@ -159,9 +159,95 @@ jobs:
             release-artifacts/nucleodti-terminal-linux
           if-no-files-found: error
 
+  build-android:
+    name: Android APK (NucleoDTI-Terminal.apk)
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Setup Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Setup Android SDK & NDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: "platforms;android-36 build-tools;35.0.0 ndk;28.2.13676358"
+
+      - name: Setup Rust stable with Android targets
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,x86_64-linux-android
+
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "src-tauri -> target"
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Sync release version (if provided)
+        shell: bash
+        env:
+          INPUT_VERSION: ${{ inputs.release_version }}
+          GITHUB_REF_NAME: ${{ github.ref_name }}
+          GITHUB_REF: ${{ github.ref }}
+        run: |
+          TARGET_VERSION=""
+          if [[ -n "${INPUT_VERSION// }" ]]; then
+            TARGET_VERSION="${INPUT_VERSION// }"
+          elif [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            TARGET_VERSION="$GITHUB_REF_NAME"
+          fi
+          if [[ -n "$TARGET_VERSION" ]]; then
+            node scripts/sync-version.mjs "$TARGET_VERSION"
+          fi
+
+      - name: Initialize Tauri Android project
+        env:
+          NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/28.2.13676358
+        run: |
+          npx tauri android init --ci
+          sed -i 's/compileSdk = 37/compileSdk = 36/g; s/targetSdk = 37/targetSdk = 36/g' src-tauri/gen/android/app/build.gradle.kts
+          sed -i 's/android:name=".MainActivity"/android:name=".MainActivity" android:windowSoftInputMode="adjustResize"/' src-tauri/gen/android/app/src/main/AndroidManifest.xml
+
+      - name: Build Android APK (aarch64)
+        env:
+          NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/28.2.13676358
+        run: npx tauri android build --apk --debug --target aarch64
+
+      - name: Stage Android APK
+        shell: bash
+        run: |
+          mkdir -p release-artifacts
+          APK_SRC=$(find src-tauri/gen/android/app/build/outputs/apk -name "*.apk" | head -n 1)
+          if [[ -z "$APK_SRC" ]]; then
+            echo "Erro: APK nao encontrado em src-tauri/gen/android/app/build/outputs/apk"
+            exit 1
+          fi
+          cp "$APK_SRC" release-artifacts/NucleoDTI-Terminal.apk
+          ls -lh release-artifacts/
+
+      - name: Upload Android APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: nucleodti-terminal-android
+          path: release-artifacts/NucleoDTI-Terminal.apk
+          if-no-files-found: error
+
   release:
     name: Publish GitHub Release
-    needs: [build-windows, build-linux]
+    needs: [build-windows, build-linux, build-android]
     if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.release_version != '')
     runs-on: ubuntu-22.04
     steps:
@@ -197,3 +283,4 @@ jobs:
           files: |
             dist-release/nucleodti-terminal.exe
             dist-release/NucleoDTI-Terminal.AppImage
+            dist-release/NucleoDTI-Terminal.apk

@@ -171,6 +171,7 @@ export class TerminalView {
   private stageEl!: HTMLElement;
   private panesEl!: HTMLElement;
   private emptyEl!: HTMLElement;
+  private quickKeysBarEl!: HTMLElement;
   private filesPanelEl!: HTMLElement;
   private rightDockEl!: HTMLElement;
   private macrosPanelEl!: HTMLElement;
@@ -181,6 +182,9 @@ export class TerminalView {
   private splitterAiBottomEl!: HTMLElement;
   private splitterRightEl!: HTMLElement;
   private splitterRightStackEl!: HTMLElement;
+
+  private stickyCtrl = false;
+  private stickyAlt = false;
 
   private sftpPanel!: SftpPanel;
   private macrosPanel!: MacrosPanel;
@@ -226,6 +230,24 @@ export class TerminalView {
               <div class="terminal-panes" id="terminal-panes" hidden></div>
             </div>
 
+            <div class="term-quick-keys" id="term-quick-keys" role="toolbar" aria-label="Teclas rapidas SSH" hidden>
+              <button type="button" class="qk-btn" data-qk="esc">Esc</button>
+              <button type="button" class="qk-btn" data-qk="tab">Tab</button>
+              <button type="button" class="qk-btn qk-btn--mod" data-qk="ctrl" aria-pressed="false">Ctrl</button>
+              <button type="button" class="qk-btn qk-btn--mod" data-qk="alt" aria-pressed="false">Alt</button>
+              <button type="button" class="qk-btn qk-btn--danger" data-qk="ctrl-c">^C</button>
+              <button type="button" class="qk-btn" data-qk="up" aria-label="Seta cima">&#8593;</button>
+              <button type="button" class="qk-btn" data-qk="down" aria-label="Seta baixo">&#8595;</button>
+              <button type="button" class="qk-btn" data-qk="left" aria-label="Seta esquerda">&#8592;</button>
+              <button type="button" class="qk-btn" data-qk="right" aria-label="Seta direita">&#8594;</button>
+              <button type="button" class="qk-btn" data-qk="slash">/</button>
+              <button type="button" class="qk-btn" data-qk="pipe">|</button>
+              <button type="button" class="qk-btn" data-qk="dash">-</button>
+              <button type="button" class="qk-btn" data-qk="tilde">~</button>
+              <button type="button" class="qk-btn" data-qk="paste">Colar</button>
+              <button type="button" class="qk-btn" data-qk="enter">Enter</button>
+            </div>
+
             <div class="panel-splitter panel-splitter--horizontal" id="splitter-ai-bottom" role="separator" aria-orientation="horizontal" title="Arraste para redimensionar Chat IA" hidden></div>
             <aside class="side-panel side-panel--bottom" id="panel-ai-bottom" hidden></aside>
           </div>
@@ -247,6 +269,7 @@ export class TerminalView {
     this.stageEl = this.container.querySelector<HTMLElement>("#terminal-stage")!;
     this.panesEl = this.container.querySelector<HTMLElement>("#terminal-panes")!;
     this.emptyEl = this.container.querySelector<HTMLElement>("#terminal-empty")!;
+    this.quickKeysBarEl = this.container.querySelector<HTMLElement>("#term-quick-keys")!;
     this.filesPanelEl = this.container.querySelector<HTMLElement>("#panel-sftp")!;
     this.rightDockEl = this.container.querySelector<HTMLElement>("#side-dock-right")!;
     this.macrosPanelEl = this.container.querySelector<HTMLElement>("#panel-macros")!;
@@ -318,6 +341,7 @@ export class TerminalView {
 
     this.setupTabDragReordering();
     this.setupPanelSplitters();
+    this.setupQuickKeysBar();
 
     this.tabMetaEl.addEventListener("click", (event) => {
       const target = event.target as HTMLElement;
@@ -1255,5 +1279,78 @@ export class TerminalView {
       addr,
       showAi,
     );
+
+    this.quickKeysBarEl.hidden = !canShowPanels;
+  }
+
+  private syncQuickKeyModifierUi(): void {
+    const ctrlBtn = this.quickKeysBarEl.querySelector<HTMLButtonElement>('[data-qk="ctrl"]');
+    const altBtn = this.quickKeysBarEl.querySelector<HTMLButtonElement>('[data-qk="alt"]');
+    if (ctrlBtn) {
+      ctrlBtn.classList.toggle("is-active", this.stickyCtrl);
+      ctrlBtn.setAttribute("aria-pressed", String(this.stickyCtrl));
+    }
+    if (altBtn) {
+      altBtn.classList.toggle("is-active", this.stickyAlt);
+      altBtn.setAttribute("aria-pressed", String(this.stickyAlt));
+    }
+  }
+
+  private setupQuickKeysBar(): void {
+    const keyMap: Record<string, string> = {
+      esc: "\x1b",
+      tab: "\t",
+      "ctrl-c": "\x03",
+      up: "\x1b[A",
+      down: "\x1b[B",
+      left: "\x1b[D",
+      right: "\x1b[C",
+      slash: "/",
+      pipe: "|",
+      dash: "-",
+      tilde: "~",
+      enter: "\r",
+    };
+
+    this.quickKeysBarEl.addEventListener("pointerdown", (event) => {
+      const btn = (event.target as HTMLElement).closest<HTMLButtonElement>("[data-qk]");
+      if (!btn) return;
+      // Keep focus on xterm hidden textarea so Android soft keyboard stays open
+      event.preventDefault();
+
+      const key = btn.dataset.qk || "";
+      if (key === "ctrl") {
+        this.stickyCtrl = !this.stickyCtrl;
+        this.syncQuickKeyModifierUi();
+        return;
+      }
+      if (key === "alt") {
+        this.stickyAlt = !this.stickyAlt;
+        this.syncQuickKeyModifierUi();
+        return;
+      }
+
+      const active = this.getActiveTab();
+      if (!active || active.status !== "connected") return;
+
+      if (key === "paste") {
+        void navigator.clipboard
+          ?.readText()
+          .then((text) => {
+            if (text && active.status === "connected") {
+              void sshWriteText(active.id, text);
+            }
+          })
+          .catch(() => {
+            showToast("Nao foi possivel ler a area de transferencia.", "info");
+          });
+        return;
+      }
+
+      const seq = keyMap[key];
+      if (seq) {
+        void sshWriteText(active.id, seq).catch(() => {});
+      }
+    });
   }
 }
